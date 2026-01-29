@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client"
+  output   = "./src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ConversationType {
+  DM
+  GROUP
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  SYSTEM
+  MEDIA
+}
+
+model User {
+  id          String   @id @default(uuid())
+  username    String   @unique
+  passwordHash String
+  displayName String?
+  avatarUrl   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  messages              Message[]
+  memberships           ConversationMember[]
+  createdConversations  Conversation[]    @relation("UserConversationsCreated")
+  dmConversationsAsUser1 DmConversation[] @relation("DmUser1")
+  dmConversationsAsUser2 DmConversation[] @relation("DmUser2")
+}
+
+model Conversation {
+  id            String           @id @default(uuid())
+  type          ConversationType
+  title         String?
+  createdById   String
+  createdBy     User             @relation("UserConversationsCreated", fields: [createdById], references: [id])
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  lastMessageId String?          @unique
+  lastMessage   Message?         @relation("LastMessage", fields: [lastMessageId], references: [id])
+  lastMessageAt DateTime?
+
+  members        ConversationMember[]
+  messages       Message[]
+  dmConversation DmConversation? @relation("DmConversationToConversation")
+
+  @@index([type])
+  @@index([lastMessageAt(sort: Desc)])
+}
+
+model ConversationMember {
+  conversationId     String
+  userId             String
+  role               MemberRole @default(MEMBER)
+  joinedAt           DateTime   @default(now())
+  leftAt             DateTime?
+  lastReadMessageId  String?
+  lastReadAt         DateTime?
+  muteUntil          DateTime?
+  isPinned           Boolean    @default(false)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@id([conversationId, userId])
+  @@index([userId, conversationId])
+}
+
+model Message {
+  id               String      @id @default(uuid())
+  conversationId   String
+  senderId         String
+  type             MessageType @default(TEXT)
+  content          String
+  replyToMessageId String?
+  createdAt        DateTime    @default(now())
+  editedAt         DateTime?
+  deletedAt        DateTime?
+  clientMsgId      String?
+
+  conversation     Conversation @relation(fields: [conversationId], references: [id])
+  sender           User         @relation(fields: [senderId], references: [id])
+  replyTo          Message?     @relation("ReplyTo", fields: [replyToMessageId], references: [id])
+  replies          Message[]    @relation("ReplyTo")
+  lastForConv      Conversation? @relation("LastMessage")
+
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@index([senderId, createdAt(sort: Desc)])
+  @@unique([senderId, clientMsgId])
+}
+
+model DmConversation {
+  user1Id         String
+  user2Id         String
+  conversationId  String @unique
+
+  user1           User         @relation("DmUser1", fields: [user1Id], references: [id])
+  user2           User         @relation("DmUser2", fields: [user2Id], references: [id])
+  conversation    Conversation @relation("DmConversationToConversation", fields: [conversationId], references: [id])
+
+  @@id([user1Id, user2Id])
+}
